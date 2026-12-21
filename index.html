@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>FIXTRIX • Studio</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f2f5fa;
+        color: #101625;
+        font: 16px/1.5 system-ui;
+        overflow-wrap: anywhere;
+      }
+      main,
+      header {
+        max-width: 970px;
+        margin: auto;
+        padding: 18px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      strong {
+        letter-spacing: -1px;
+        font-size: 22px;
+      }
+      strong span {
+        color: #1568ff;
+      }
+      nav {
+        display: flex;
+        gap: 6px;
+        overflow: auto;
+        padding-bottom: 10px;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        border-radius: 12px;
+        border: 1px solid #d6dce8;
+        padding: 12px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      button {
+        background: #075eee;
+        color: white;
+        border: 0;
+        font-weight: 600;
+        cursor: pointer;
+        margin: 3px 0;
+      }
+      nav button,
+      .light {
+        background: white;
+        color: #1856bc;
+      }
+      nav .active {
+        background: #101625;
+        color: white;
+      }
+      input:not([type="checkbox"]),
+      textarea,
+      select {
+        width: 100%;
+        background: white;
+        color: inherit;
+      }
+      input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+      }
+      label {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      form,
+      article,
+      .grid {
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      article {
+        background: white;
+        border-radius: 20px;
+        margin: 16px 0;
+        padding: 20px;
+        box-shadow: 0 6px 26px #17264206;
+      }
+      summary {
+        cursor: pointer;
+        padding: 10px 0;
+        font-weight: 650;
+      }
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      img {
+        max-width: 100%;
+        max-height: 220px;
+        border-radius: 14px;
+      }
+      small {
+        color: #506282;
+      }
+      #notice {
+        position: sticky;
+        top: 4px;
+        background: #14213d;
+        color: white;
+        border-radius: 12px;
+        z-index: 1;
+      }
+      #notice:not(:empty) {
+        padding: 12px;
+      }
+      .grid {
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        margin: 22px 0;
+      }
+      .grid div {
+        background: #101625;
+        color: white;
+        padding: 16px;
+        border-radius: 16px;
+      }
+      .grid b {
+        display: block;
+        font-size: 24px;
+      }
+      a {
+        color: #075eee;
+      }
+      form {
+        margin: 12px 0;
+      }
+      h1 {
+        letter-spacing: -1.5px;
+      }
+      .bad {
+        background: #ffe9ea;
+        color: #9d1831;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>FIX<span>TRIX</span> / Studio</strong><a href="/">Website ↗</a>
+    </header>
+    <main>
+      <div id="notice" role="status"></div>
+      <div id="root"></div>
+    </main>
+    <script>
+      const root = document.querySelector("#root"),
+        notice = document.querySelector("#notice");
+      let tab = "Bookings",
+        state,
+        timeout;
+      const esc = (v) =>
+        String(v ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const money = (n) => "$" + n.toFixed(2);
+      const button = (label, a, id = "", extra = "", style = "light") =>
+        `<button type="button" class="${style}" data-action="${a}" data-id="${esc(id)}" data-extra="${esc(extra)}">${esc(label)}</button>`;
+      function show(t) {
+        notice.textContent = t;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => (notice.textContent = ""), 6000);
+      }
+      async function send(action, data = {}) {
+        const r = await fetch("/api", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...data, action }),
+        });
+        const x = await r.json();
+        if (!r.ok) throw Error(x.error);
+        return x;
+      }
+      async function refresh(a = "state", fields = {}) {
+        try {
+          if (a !== "state") await send(a, fields);
+          state = await send("state");
+          render();
+          if (a !== "state") show("Saved");
+        } catch (e) {
+          show(e.message);
+        }
+      }
+      async function compress(file) {
+        const img = await createImageBitmap(file),
+          canvas = document.createElement("canvas");
+        const scale = Math.min(1200 / Math.max(img.width, img.height), 1);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        canvas
+          .getContext("2d")
+          .drawImage(img, 0, 0, canvas.width, canvas.height);
+        img.close();
+        return canvas.toDataURL("image/jpeg", 0.74);
+      }
+      root.onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target,
+          d = new FormData(f),
+          fields = Object.fromEntries(d);
+        fields.id = f.dataset.id;
+        fields.qc = d.getAll("qc");
+        fields.days = d.getAll("days");
+        try {
+          for (const k of ["image", "photo"])
+            if (fields[k]) {
+              if (fields[k].size) fields[k] = await compress(fields[k]);
+              else delete fields[k];
+            }
+          await refresh(f.dataset.action, fields);
+        } catch {
+          show("Could not read image. Choose a JPG or PNG.");
+        }
+      };
+      root.onclick = (e) => {
+        const b = e.target.closest("button[data-action]");
+        if (!b) return;
+        const { action: a, id, extra } = b.dataset;
+        if (a === "tab") {
+          tab = id;
+          render();
+          return;
+        }
+        if (
+          ["refund", "customer", "delete"].includes(a) &&
+          !confirm("Confirm " + b.textContent + "?")
+        )
+          return;
+        if (a === "delete") refresh(extra, { id, delete: true });
+        else
+          refresh(a, {
+            id,
+            email: id,
+            payment: extra,
+            status: extra,
+            returned: a === "refund" && extra.startsWith("cash-"),
+          });
+      };
+      const upload = (k) =>
+        `<label>Image<input name="${k}" type="file" accept="image/*"></label>`;
+      const picture = (v) =>
+        v ? `<img src="${esc(v)}" alt="Uploaded image">` : "";
+      function editor(kind, x = {}) {
+        return `<article><details ${x.id ? "" : "open"}><summary>${x.id ? esc(x.title) + " · $" + x.amount + (x.type ? " · " + x.type + " × " + x.qty : "") : "+ Add " + (kind === "item" ? "stock or expense" : "service")}</summary>
+<form data-action="${kind}" data-id="${x.id || ""}">${picture(x.image)}${upload("image")}
+<label>Title<input name="title" value="${esc(x.title)}" required></label>
+<label>Description<textarea name="description" required>${esc(x.description)}</textarea></label>
+<label>Amount ($ per unit)<input type="number" name="amount" required step=".01" min=".01" value="${x.amount || ""}"></label>
+${kind === "item" ? `<select name="type"><option>Stock</option><option ${x.type === "Expense" ? "selected" : ""}>Expense</option></select><label>Quantity<input name="qty" type="number" min="0" value="${x.qty ?? 1}" required></label>` : ""}
+<button>Save</button>${x.id ? button("Delete", "delete", x.id, kind, "bad") : ""}</form></details></article>`;
+      }
+      function job(j) {
+        const id = j.id;
+        const transitions = {
+          Requested: ["Confirmed", "Rejected"],
+          Confirmed: ["Rejected"],
+          Quoted: ["Rejected"],
+          Authorized: ["Repairing"],
+          Repairing: ["Ready"],
+        };
+        return `<article><small>${id} • ${j.status} • ${j.messages.length} messages</small>
+<h3>${esc(j.name)} · ${esc(j.model)} · ${esc(j.storage)}</h3>
+<p>${j.slot} PT · ${j.method} ${esc(j.address)}</p>
+<b>${esc(j.issue)} · $${j.quote ?? j.estimate}</b><p>${esc(j.email)} · ${esc(j.phone)}</p>
+<div>${(transitions[j.status] || []).map((s) => button(s === "Confirmed" ? "Approve" : s, "status", id, s, s === "Rejected" ? "bad" : "")).join(" ")}</div>
+${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><form data-action="move" data-id="${id}"><select name="slot">${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
+<details><summary>Condition, photo & quality checks</summary><form data-action="report" data-id="${id}"><textarea name="condition" required placeholder="Condition at intake">${esc(j.condition)}</textarea>${picture(j.photo)}${upload("photo")}${["Power", "Display", "Function"].map((v) => `<label><input type="checkbox" name="qc" value="${v}" ${j.qc.includes(v) ? "checked" : ""}> ${v} tested</label>`).join("")}<button>Save report</button></form></details>
+${["Confirmed", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate}" required></label><button>Send for approval</button></form>` : ""}
+${j.status === "Ready" ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>Complete & issue warranty</button></form>` : ""}
+<details><summary>Payments and activity</summary>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
+${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded ? button(p.id.startsWith("cash-") ? "Record cash already returned " + money(p.cents / 100) : "Refund full payment", "refund", id, p.id) : "") + "</p>").join("")}</details>
+<details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
+${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish review", "publish", id) : ""}</article>`;
+      }
+      function settingsPanel() {
+        const s = state.studio;
+        return `<article><h2>Studio details</h2>
+        <form data-action="settings">
+        <label>Public phone<input type="tel" name="phone" value="${esc(s.phone)}"></label>
+        <label>Contact email<input type="email" name="email" value="${esc(s.email)}"></label>
+        <label>Drop-off address<input name="address" value="${esc(s.address)}"></label>
+        <label>Instagram profile<input type="url" name="instagram" value="${esc(s.instagram)}" placeholder="https://www.instagram.com/…"></label>
+        <h3>Appointments · Tacoma time</h3>
+        <div>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => `<label><input type="checkbox" name="days" value="${i}" ${s.days.includes(i) ? "checked" : ""}> ${d} </label>`).join("")}</div>
+        <label>Opening hour (0–23)<input name="start" type="number" min="0" max="23" required value="${s.start}"></label>
+        <label>Closing hour (1–24)<input name="end" type="number" min="1" max="24" required value="${s.end}"></label>
+        <label>Closed dates, one per line<textarea name="closures" placeholder="YYYY-MM-DD">${esc(s.closures.join("\n"))}</textarea></label>
+        <small>Changes apply to new requests. Existing appointments stay scheduled.</small>
+        <button>Save studio settings</button></form></article>
+        <article><h2>Provider configuration</h2>${Object.entries(
+          state.integrations,
+        )
+          .map(
+            ([k, v]) =>
+              "<p>" +
+              k +
+              " · " +
+              (v ? "Credentials present" : "Setup needed") +
+              "</p>",
+          )
+          .join("")}
+        <small>Credentials are managed on the server. Delivery and payment tests are separate.</small></article>`;
+      }
+      function render() {
+        if (!state.staff) {
+          root.innerHTML = state.email
+            ? button("Sign out of customer account", "logout")
+            : `<article><h2>Staff sign in</h2><form data-action="login"><label>Email<input type="email" required name="email"></label><label>Password<input type="password" name="password" minlength="10" required></label><label>Authenticator code<input inputmode="numeric" name="code" required></label><button>Sign in</button></form></article>`;
+          return;
+        }
+        const { jobs, services, items, customers } = state;
+        const payments = jobs.flatMap((j) => j.payments);
+        const total = (xs) => xs.reduce((a, b) => a + b, 0);
+        const gross =
+          total(payments.filter((p) => p.cents > 0).map((p) => p.cents)) / 100;
+        const refunds =
+          -total(payments.filter((p) => p.cents < 0).map((p) => p.cents)) / 100;
+        const expenses = total(
+          items
+            .filter((i) => i.type === "Expense")
+            .map((i) => i.amount * i.qty),
+        );
+        root.innerHTML =
+          `<nav>${["Bookings", "Services", "Customers", "Inventory", "Reports", "Settings"].map((t) => button(t, "tab", t, "", tab === t ? "active" : "light")).join("")}</nav>
+${button("Refresh", "state")} ${button("Sign out", "logout")}
+<h1>${tab}</h1>` +
+          {
+            Settings: settingsPanel,
+            Bookings: () =>
+              '<input id="search" placeholder="Find a name, device or repair ID">' +
+              (jobs.map(job).join("") || "<article>No requests yet.</article>"),
+            Services: () =>
+              editor("service") +
+              services.map((s) => editor("service", s)).join(""),
+            Inventory: () =>
+              editor("item") + items.map((i) => editor("item", i)).join(""),
+            Customers: () =>
+              customers
+                .map(
+                  (c) =>
+                    "<article>" +
+                    esc(c.email) +
+                    " • " +
+                    jobs.filter((j) => j.email === c.email).length +
+                    " bookings" +
+                    button(
+                      c.disabled ? "Enable account" : "Disable account",
+                      "customer",
+                      c.email,
+                    ) +
+                    "</article>",
+                )
+                .join(""),
+            Reports: () =>
+              '<div class="grid">' +
+              Object.entries({
+                Bookings: jobs.length,
+                Completed: jobs.filter((j) => j.status === "Completed").length,
+                Collected: money(gross),
+                Refunded: money(refunds),
+                Expenses: money(expenses),
+                Net: money(gross - refunds - expenses),
+                "Queued alerts": state.pending,
+              })
+                .map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>")
+                .join("") +
+              "</div><p>All-time totals in USD. Expenses are entered under Inventory.</p>",
+          }[tab]();
+        const search = document.querySelector("#search");
+        if (search)
+          search.oninput = () =>
+            root
+              .querySelectorAll("article")
+              .forEach(
+                (el) =>
+                  (el.style.display = el.textContent
+                    .toLowerCase()
+                    .includes(search.value.toLowerCase())
+                    ? "grid"
+                    : "none"),
+              );
+      }
+      refresh();
+    </script>
+  </body>
+</html>

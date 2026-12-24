@@ -1,0 +1,10 @@
+{
+  "name": "fixtrix-admin",
+  "private": true,
+  "scripts": {
+    "dev": "node server.mjs",
+    "build:demo": "node build-demo.mjs",
+    "build": "node server.mjs build",
+    "start": "node server.mjs preview"
+  }
+}

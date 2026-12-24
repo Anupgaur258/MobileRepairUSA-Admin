@@ -153,11 +153,127 @@
         background: #ffe9ea;
         color: #9d1831;
       }
+      body {
+        background: #f7f6f2;
+        color: #1b222f;
+      }
+      header {
+        padding-block: 22px;
+      }
+      strong span,
+      a,
+      nav button,
+      .light,
+      .active-link {
+        color: #ab431d;
+      }
+      button {
+        background: #ab431d;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 6px;
+      }
+      nav button {
+        padding: 12px 4px;
+        font-size: 14px;
+      }
+      nav .active,
+      .grid div {
+        background: #1c2536;
+      }
+      .grid div {
+        color: #e3e7ef;
+        font-size: 13px;
+      }
+      .grid b {
+        color: #ffc399;
+      }
+      article {
+        border: 1px solid #e7e4df;
+      }
+      .filters {
+        display: grid;
+        grid-template-columns: 2fr 1fr 1fr;
+        gap: 8px;
+      }
+      .filters input,
+      .filters select {
+        max-width: 100%;
+        min-width: 0;
+      }
+      .stage {
+        display: flex;
+        justify-content: space-between;
+        font-weight: 600;
+        color: #385344;
+      }
+      progress {
+        width: 100%;
+        height: 8px;
+        accent-color: #39715b;
+      }
+      .status {
+        color: #a54017;
+        font-weight: 700;
+      }
+      @media (max-width: 740px) {
+        nav {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .filters {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #search {
+          grid-column: 1/-1;
+        }
+        .grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .filters input,
+        .filters select {
+          padding: 10px 6px;
+        }
+        article {
+          padding: 15px;
+        }
+        header strong {
+          font-size: 18px;
+        }
+      }
+      .trip {
+        padding: 14px;
+        border-radius: 16px;
+        background: #f4f5f8;
+      }
+      .trip p {
+        margin: 6px 0;
+      }
+      .trip button {
+        margin-right: 5px;
+      }
+      .trip a {
+        display: block;
+        margin: 8px 0;
+      }
+      .trip [data-gps] {
+        font-size: 14px;
+        color: #295d46;
+      }
+    
+      .login { max-width: 440px; margin: clamp(12px,7vh,90px) auto; padding: clamp(20px,5vw,36px); box-shadow: 0 16px 50px #18294a0d; }
+      .login h2 { margin: 0; font-size: 28px; letter-spacing: -1px }
+      .login p { margin: 0 0 8px; color: #50617a }
+      .login input { margin-top: 5px; font-size: 16px }
+      .login button { min-height: 48px }
+      nav { flex-wrap: wrap }
+      @media(max-width:600px){nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} nav button{padding:12px 2px;font-size:14px}}
     </style>
   </head>
   <body>
     <header>
-      <strong>FIX<span>TRIX</span> / Studio</strong><a href="/">Website ↗</a>
+      <strong>FIX<span>TRIX</span> / Admin</strong><a href="/">Website ↗</a>
     </header>
     <main>
       <div id="notice" role="status"></div>
@@ -238,6 +354,19 @@
         const b = e.target.closest("button[data-action]");
         if (!b) return;
         const { action: a, id, extra } = b.dataset;
+        if (a === "copyTrip") {
+          const link = b.parentNode.querySelector("a").href;
+          navigator.clipboard?.writeText(link).then(
+            () => show("Private rider link copied"),
+            () => prompt("Copy rider link", link),
+          ) ?? prompt("Copy rider link", link);
+          return;
+        }
+        if (
+          ["arrive", "receive"].includes(a) &&
+          !confirm("Confirm " + b.textContent + "?")
+        )
+          return;
         if (a === "tab") {
           tab = id;
           render();
@@ -271,8 +400,94 @@
 ${kind === "item" ? `<select name="type"><option>Stock</option><option ${x.type === "Expense" ? "selected" : ""}>Expense</option></select><label>Quantity<input name="qty" type="number" min="0" value="${x.qty ?? 1}" required></label>` : ""}
 <button>Save</button>${x.id ? button("Delete", "delete", x.id, kind, "bad") : ""}</form></details></article>`;
       }
+      const onRoad = ["Out for pickup", "Out for delivery"];
+      function tripControls(j) {
+        const moving = onRoad.includes(j.status),
+          id = j.id;
+        const minutes =
+          '<label>Minutes to arrival<input name="minutes" type="number" min="1" max="480" value="30" required></label>';
+        const pickup = j.status === "Confirmed" && j.method === "Pickup";
+        const dispatch =
+          pickup || j.status === "Ready" || moving
+            ? `<details ${moving ? "" : "open"}><summary>${moving ? "Reassign / renew private link" : pickup ? "Send rider for pickup" : "Send rider for delivery"}</summary>
+        <form data-action="dispatch" data-id="${id}"><label>Rider name<input name="rider" required maxlength="60" value="${moving ? esc(j.rider) : ""}"></label>${minutes}
+        <button>${moving ? "Replace rider link" : pickup ? "Dispatch pickup" : "Out for delivery"}</button></form></details>`
+            : "";
+        let controls = "";
+        if (moving) {
+          controls = `<p>Rider · ${esc(j.rider)} · ETA ${new Date(j.eta).toLocaleString("en-US", { timeZone: "America/Los_Angeles" })} PT</p>
+          ${
+            j.trip
+              ? `<div><a href="${esc(j.trip.link)}" target="_blank" rel="noreferrer">Open private rider page ↗</a>${button("Copy rider link", "copyTrip", id)}</div>
+          <small>Send only to the assigned rider. Expires in 8 hours or on arrival. A local server link works only on this computer.</small>`
+              : "<p>Link expired. Renew to resume tracking.</p>"
+          }
+          <p data-gps="${id}">Checking rider GPS…</p>
+          <details><summary>Change arrival time</summary><form data-action="eta" data-id="${id}">${minutes}<button>Update ETA</button></form></details>
+          ${button(j.status === onRoad[0] ? "Arrived for pickup" : "Arrived for delivery", "arrive", id, "", "")}`;
+        }
+        if (
+          j.status === "Arrived for pickup" ||
+          (j.method === "Drop-off" && j.status === "Confirmed")
+        )
+          controls = button("Device received", "receive", id, "", "");
+        if (
+          ["Received", "Quoted", "Authorized", "Repairing"].includes(j.status)
+        )
+          controls = `<form data-id="${id}" data-action="duration"><label>Repair estimate from today · 1–15 days<input type="number" name="daysToRepair" min="1" max="15" step="1" value="${j.daysToRepair || 2}" required></label><button>Save estimated completion</button></form>`;
+        if (j.finishBy && !["Completed", "Rejected"].includes(j.status))
+          controls =
+            "<p>Estimated ready date · " + esc(j.finishBy) + "</p>" + controls;
+        if (j.deliveredAt)
+          controls =
+            "<p>Delivered · " +
+            esc(new Date(j.deliveredAt).toLocaleString()) +
+            "</p>";
+        return controls || dispatch
+          ? '<div class="trip">' + controls + dispatch + "</div>"
+          : "";
+      }
+      async function gps() {
+        const labels = root.querySelectorAll("[data-gps]");
+        if (!labels.length || document.hidden) return;
+        try {
+          const list = await send("follow");
+          for (const el of labels) {
+            const trip = list.find((j) => j.id === el.dataset.gps)?.trip;
+            const p = trip?.position;
+            el.textContent = p
+              ? "GPS · " +
+                p.lat.toFixed(5) +
+                ", " +
+                p.lng.toFixed(5) +
+                " · ±" +
+                p.accuracy +
+                " m · " +
+                new Date(p.at).toLocaleTimeString()
+              : "No recent location shared";
+          }
+        } catch {
+          for (const el of labels)
+            el.textContent = "GPS unavailable. Refresh to reconnect.";
+        }
+      }
+      setInterval(gps, 5000);
       function job(j) {
         const id = j.id;
+        const progress = {
+          Requested: 0,
+          Confirmed: 15,
+          "Out for pickup": 16,
+          "Arrived for pickup": 18,
+          Received: 20,
+          "Out for delivery": 94,
+          "Arrived for delivery": 98,
+          Quoted: 30,
+          Authorized: 45,
+          Repairing: 65,
+          Ready: 90,
+          Completed: 100,
+        }[j.status];
         const transitions = {
           Requested: ["Confirmed", "Rejected"],
           Confirmed: ["Rejected"],
@@ -280,15 +495,18 @@ ${kind === "item" ? `<select name="type"><option>Stock</option><option ${x.type 
           Authorized: ["Repairing"],
           Repairing: ["Ready"],
         };
-        return `<article><small>${id} • ${j.status} • ${j.messages.length} messages</small>
+        return `<article data-status="${j.status}" data-day="${j.slot.slice(0, 10)}"><small>${id} • <span class="status">${j.status}</span> • ${j.messages.length} messages</small>
+<small>${esc(j.device)} · Booking submitted ${new Date(j.authorized).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}</small>
 <h3>${esc(j.name)} · ${esc(j.model)} · ${esc(j.storage)}</h3>
+${progress === undefined ? "" : `<div class="stage">Repair progress <b>${progress}%</b></div><progress max="100" value="${progress}" aria-label="Repair progress"></progress>`}
 <p>${j.slot} PT · ${j.method} ${esc(j.address)}</p>
+${tripControls(j)}
 <b>${esc(j.issue)} · $${j.quote ?? j.estimate}</b><p>${esc(j.email)} · ${esc(j.phone)}</p>
 <div>${(transitions[j.status] || []).map((s) => button(s === "Confirmed" ? "Approve" : s, "status", id, s, s === "Rejected" ? "bad" : "")).join(" ")}</div>
 ${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><form data-action="move" data-id="${id}"><select name="slot">${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
 <details><summary>Condition, photo & quality checks</summary><form data-action="report" data-id="${id}"><textarea name="condition" required placeholder="Condition at intake">${esc(j.condition)}</textarea>${picture(j.photo)}${upload("photo")}${["Power", "Display", "Function"].map((v) => `<label><input type="checkbox" name="qc" value="${v}" ${j.qc.includes(v) ? "checked" : ""}> ${v} tested</label>`).join("")}<button>Save report</button></form></details>
-${["Confirmed", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate}" required></label><button>Send for approval</button></form>` : ""}
-${j.status === "Ready" ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>Complete & issue warranty</button></form>` : ""}
+${["Received", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate}" required></label><button>Send for approval</button></form>` : ""}
+${j.status === "Arrived for delivery" || (j.status === "Ready" && j.method === "Drop-off") ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue warranty</button></form>` : ""}
 <details><summary>Payments and activity</summary>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
 ${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded ? button(p.id.startsWith("cash-") ? "Record cash already returned " + money(p.cents / 100) : "Refund full payment", "refund", id, p.id) : "") + "</p>").join("")}</details>
 <details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
@@ -327,7 +545,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         if (!state.staff) {
           root.innerHTML = state.email
             ? button("Sign out of customer account", "logout")
-            : `<article><h2>Staff sign in</h2><form data-action="login"><label>Email<input type="email" required name="email"></label><label>Password<input type="password" name="password" minlength="10" required></label><label>Authenticator code<input inputmode="numeric" name="code" required></label><button>Sign in</button></form></article>`;
+            : `<article class="login"><h2>Staff sign in</h2><p>Manage repairs, pickups and deliveries.</p><form data-action="login"><label>Email<input type="email" required name="email"></label><label>Password<input type="password" name="password" minlength="10" required></label><label>Authenticator code<input inputmode="numeric" name="code" autocomplete="one-time-code" required></label><button>Sign in</button></form></article>`;
           return;
         }
         const { jobs, services, items, customers } = state;
@@ -349,7 +567,24 @@ ${button("Refresh", "state")} ${button("Sign out", "logout")}
           {
             Settings: settingsPanel,
             Bookings: () =>
-              '<input id="search" placeholder="Find a name, device or repair ID">' +
+              `<div class="grid">${Object.entries({
+                "New requests": "Requested",
+                "Awaiting approval": "Quoted",
+                "In repair": "Repairing",
+                "Ready to collect": "Ready",
+              })
+                .map(
+                  ([title, status]) =>
+                    "<div>" +
+                    title +
+                    "<b>" +
+                    jobs.filter((j) => j.status === status).length +
+                    "</b></div>",
+                )
+                .join("")}</div>
+              <div class="filters"><input id="search" type="search" aria-label="Search repairs" placeholder="Name, model, storage or repair ID">
+              <select id="filter" aria-label="Repair status"><option value="">All statuses</option>${[...new Set(jobs.map((j) => j.status))].map((s) => "<option>" + s + "</option>").join("")}</select>
+              <input id="date" type="date" aria-label="Appointment date"></div><p id="matches"></p>` +
               (jobs.map(job).join("") || "<article>No requests yet.</article>"),
             Services: () =>
               editor("service") +
@@ -389,18 +624,28 @@ ${button("Refresh", "state")} ${button("Sign out", "logout")}
               "</div><p>All-time totals in USD. Expenses are entered under Inventory.</p>",
           }[tab]();
         const search = document.querySelector("#search");
-        if (search)
-          search.oninput = () =>
-            root
-              .querySelectorAll("article")
-              .forEach(
-                (el) =>
-                  (el.style.display = el.textContent
-                    .toLowerCase()
-                    .includes(search.value.toLowerCase())
-                    ? "grid"
-                    : "none"),
-              );
+        if (search) {
+          const filter = root.querySelector("#filter"),
+            date = root.querySelector("#date");
+          function applyFilters() {
+            let count = 0;
+            for (const el of root.querySelectorAll("article[data-status]")) {
+              const visible =
+                (!filter.value || el.dataset.status === filter.value) &&
+                (!date.value || el.dataset.day === date.value) &&
+                el.textContent
+                  .toLowerCase()
+                  .includes(search.value.trim().toLowerCase());
+              el.style.display = visible ? "grid" : "none";
+              if (visible) count++;
+            }
+            root.querySelector("#matches").textContent =
+              count + " of " + jobs.length + " bookings";
+          }
+          search.oninput = filter.onchange = date.onchange = applyFilters;
+          applyFilters();
+          gps();
+        }
       }
       refresh();
     </script>

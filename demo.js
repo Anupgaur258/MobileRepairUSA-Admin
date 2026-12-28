@@ -79,6 +79,7 @@ async function demoAction(action,b={}){
         if(!b.cash) throw Error("Confirm the simulated cash payment first.");
         j.payments.push({id:"cash-"+j.id,cents:Math.round((j.quote??j.estimate)*100),at:stamp()});
         j.deliveredAt=new Date().toISOString();
+        j.invoice={number:"INV-"+j.id,issuedAt:j.deliveredAt};
       }
       j.status=b.status;break;
     case "refund":{

@@ -10,7 +10,7 @@ For a local demo preview run `npm run build:demo` then `npm start`. This build d
 
 Start the FIXTRIX backend on http://localhost:4100 first. From this repository run `npm run dev` and open http://127.0.0.1:5181. The local server uses Node.js built-ins. No frontend checkout or npm install is needed to serve the panel.
 
-Use the staff email, password and authenticator configured on the backend. Keep credentials out of this repository. The separate local panel uses its own session cookie so a customer can stay signed in during testing.
+Use the admin email and password configured on the backend. Keep credentials out of this repository. The separate local panel uses its own session cookie so a customer can stay signed in during testing.
 
 Run `npm run build` to copy the self-contained panel to `dist/index.html`. Run `npm start` to preview that build locally after stopping the dev server.
 

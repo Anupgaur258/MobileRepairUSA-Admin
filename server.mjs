@@ -34,16 +34,18 @@ createServer((req, res) => {
     res.writeHead(302, {Location:backend.origin + "/rider"});
     return res.end();
   }
-  if (req.url !== "/api" || req.method !== "POST") return fail(404);
-  if (req.headers.origin !== local) return fail(403);
+  const media = req.method === "GET" && /^\/media\/[a-z]+\/[\w-]+\/[a-f0-9-]+\.webp$/.test(req.url);
+  if (!media && (req.url !== "/api" || req.method !== "POST")) return fail(404);
+  if (!media && req.headers.origin !== local) return fail(403);
   const cookie = req.headers.cookie?.match(/(?:^|; *)fxadmin=([^;]+)/)?.[1];
   const upstream = request({
-    hostname:"127.0.0.1", port:backend.port || 80, path:"/api", method:"POST",
-    headers: {origin:backend.origin, "content-type":"application/json", cookie:cookie ? "fx="+cookie : ""}
+    hostname:"127.0.0.1", port:backend.port || 80, path:req.url, method:req.method,
+    headers: {origin:backend.origin, "content-type":req.headers["content-type"] || "application/json",
+      ...(req.headers["content-length"] ? {"content-length":req.headers["content-length"]} : {}), cookie:cookie ? "fx="+cookie : ""}
   }, reply => {
     const session = reply.headers["set-cookie"]?.[0];
     if (session) res.setHeader("Set-Cookie", session.replace(/^fx=/,"fxadmin="));
-    res.writeHead(reply.statusCode, {"Content-Type":"application/json","Cache-Control":"no-store"});
+    res.writeHead(reply.statusCode, {"Content-Type":reply.headers["content-type"] || "application/json","Cache-Control":"no-store"});
     reply.pipe(res);
   });
   upstream.on("error", () => res.headersSent ? res.destroy() : fail(502));

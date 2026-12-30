@@ -327,10 +327,18 @@
         timeout = setTimeout(() => (notice.textContent = ""), 6000);
       }
       async function send(action, data = {}) {
+        const { image, photo, ...fields } = data;
+        const file = image || photo;
+        const payload = JSON.stringify({ ...fields, action });
+        const form = new FormData();
+        if (file) {
+          form.append("payload", payload);
+          form.append("file", file);
+        }
         const r = await fetch("/api", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...data, action }),
+          headers: file ? {} : { "Content-Type": "application/json" },
+          body: file ? form : payload,
         });
         const x = await r.json();
         if (!r.ok) throw Error(x.error);
@@ -346,18 +354,6 @@
           show(e.message);
         }
       }
-      async function compress(file) {
-        const img = await createImageBitmap(file),
-          canvas = document.createElement("canvas");
-        const scale = Math.min(1200 / Math.max(img.width, img.height), 1);
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        canvas
-          .getContext("2d")
-          .drawImage(img, 0, 0, canvas.width, canvas.height);
-        img.close();
-        return canvas.toDataURL("image/jpeg", 0.74);
-      }
       root.onsubmit = async (e) => {
         e.preventDefault();
         const f = e.target,
@@ -369,8 +365,8 @@
         try {
           for (const k of ["image", "photo"])
             if (fields[k]) {
-              if (fields[k].size) fields[k] = await compress(fields[k]);
-              else delete fields[k];
+              if (fields[k].size >= 5 * 1024 * 1024) return show("Choose an image under 5 MB.");
+              if (!fields[k].size) delete fields[k];
             }
           await refresh(f.dataset.action, fields);
         } catch {
@@ -427,7 +423,7 @@
           });
       };
       const upload = (k) =>
-        `<label>Image<input name="${k}" type="file" accept="image/*"></label>`;
+        `<label>Image (JPG, PNG or WebP under 5 MB)<input name="${k}" type="file" accept="image/jpeg,image/png,image/webp"></label>`;
       const picture = (v) =>
         v ? `<img src="${esc(v)}" alt="Uploaded image">` : "";
       function editor(kind, x = {}) {
@@ -643,13 +639,13 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
             Inventory: () =>
               editor("item") + items.map((i) => editor("item", i)).join(""),
             Customers: () =>
-              customers
+              "<h2>Accounts</h2>" + customers
                 .map(
                   (c) =>
                     "<article>" +
                     esc(c.email) +
                     " • " +
-                    jobs.filter((j) => j.email === c.email).length +
+                    jobs.filter((j) => !j.guestId && j.email === c.email).length +
                     " orders" +
                     button(
                       c.disabled ? "Enable account" : "Disable account",
@@ -658,7 +654,10 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
                     ) +
                     "</article>",
                 )
-                .join(""),
+                .join("") + "<h2>Guest bookings</h2>" +
+              (jobs.filter(j => j.guestId).map(j =>
+                "<article><b>" + esc(j.name) + "</b><p>" + esc(j.email) + "</p>" +
+                esc(j.id) + " / " + esc(j.status) + "</article>").join("") || "<p>No guest bookings yet.</p>"),
             Reports: () =>
               '<div class="grid">' +
               Object.entries({

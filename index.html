@@ -634,6 +634,31 @@ ${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cent
 <details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
 ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish review", "publish", id) : ""}</article>`;
       }
+      let seoId = "home";
+      function seoPanel() {
+        if (!state.seo) return "<p>Update the backend to enable SEO editing.</p>";
+        const p = state.seo.find(x => x.id === seoId);
+        return `<article><label>Public page<select id="seo-page">
+          ${state.seo.map(x=>`<option value="${x.id}" ${x===p?"selected":""}>${esc(x.heading)}</option>`).join("")}
+        </select></label>
+        <div style="overflow-wrap:anywhere;background:white;color:#444;padding:16px;border-radius:12px;margin:16px 0">
+          <small>Search preview</small><div id="seo-url"></div>
+          <div id="seo-title" style="color:#1a0dab;font-size:20px"></div><div id="seo-description"></div>
+        </div>
+        <form data-action="seo" data-id="${p.id}">
+          <label>SEO title<input name="title" required maxlength="100" value="${esc(p.title)}"></label>
+          <label>Meta description<textarea name="description" required maxlength="320">${esc(p.description)}</textarea></label>
+          <label>URL path (old paths redirect automatically)<input name="slug" required maxlength="100" ${p.id==="home"?"readonly":""} value="${esc(p.slug)}"></label>
+          <label>Canonical URL (leave blank to use this page)<input type="url" name="canonical" placeholder="https://fixtrix.net${esc(p.slug)}" value="${esc(p.canonical)}"></label>
+          <label><input type="checkbox" name="index" ${p.index?"checked":""}> Allow indexing and sitemap inclusion</label>
+          <h2>Social sharing image</h2>
+          <img style="max-width:100%;width:240px" src="${esc(p.image)}" alt="${esc(p.alt)}">
+          ${upload("image")}
+          <label><input type="checkbox" name="resetImage"> Restore default image</label>
+          <label>Image alt text<input name="alt" required maxlength="200" value="${esc(p.alt)}"></label>
+          <button>Save SEO</button>
+        </form></article>`;
+      }
       function settingsPanel() {
         const s = state.studio;
         return `<article><h2>Studio details</h2>
@@ -669,6 +694,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         Customers: ["Customers", "Open a repair history to find a booking. Disabling an account signs the customer out and keeps their orders."],
         Inventory: ["Inventory", "Record parts as stock or purchases as expenses. Save the quantity and unit cost, then check Reports."],
         Reports: ["Reports", "Review all-time payments, refunds and expenses. Open the booking for payment details or Inventory to correct a cost."],
+        SEO: ["SEO", "Choose a public page. Save to update the website immediately. Search engines may rewrite previews and take time to recrawl."],
         Settings: ["Settings", "Update contact details and appointment hours. Save once, then check the website. Existing bookings keep their times."],
       };
       function guidance(j) {
@@ -719,6 +745,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
           ${button("Refresh", "state")} ${button("Sign out", "logout")}</div>
           <p class="hint">${pages[tab][1]}</p>` +
           {
+            SEO: seoPanel,
             Settings: settingsPanel,
             Bookings: () =>
               `<div class="grid">${Object.entries({
@@ -766,6 +793,17 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               "</div><p>All-time totals in USD. Enter expenses in Inventory.</p>",
           }[tab]() + "</section></div>";
         root.querySelector("nav .active").setAttribute("aria-current", "page");
+        const selector = root.querySelector("#seo-page");
+        if (selector) {
+          selector.onchange = () => { seoId = selector.value; render(); };
+          const form = root.querySelector("form[data-action=seo]");
+          form.oninput = () => {
+            const f = form.elements;
+            root.querySelector("#seo-url").textContent = f.index.checked ? f.canonical.value || "https://fixtrix.net"+f.slug.value : "Noindex - hidden from search";
+            for (const key of ["title","description"]) root.querySelector("#seo-"+key).textContent = f[key].value;
+          };
+          form.oninput();
+        }
         const search = document.querySelector("#search");
         if (search) {
           const filter = root.querySelector("#filter"),

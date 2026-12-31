@@ -34,7 +34,7 @@ createServer((req, res) => {
     res.writeHead(302, {Location:backend.origin + "/rider"});
     return res.end();
   }
-  const media = req.method === "GET" && /^\/media\/[a-z]+\/[\w-]+\/[a-f0-9-]+\.webp$/.test(req.url);
+  const media = (req.method === "GET" && ["/brand/share.png","/brand/logo.png"].includes(req.url)) || req.method === "GET" && /^\/media\/[a-z]+\/[\w-]+\/[a-f0-9-]+\.webp$/.test(req.url);
   if (!media && (req.url !== "/api" || req.method !== "POST")) return fail(404);
   if (!media && req.headers.origin !== local) return fail(403);
   const cookie = req.headers.cookie?.match(/(?:^|; *)fxadmin=([^;]+)/)?.[1];

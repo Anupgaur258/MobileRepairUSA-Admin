@@ -296,6 +296,36 @@
         nav button { text-align: center; padding: 12px 0; font-size: 13px }
         .toolbar h1 { font-size: 23px }
       }
+      .workspace section, details, form > *, .workspace article > * { min-width:0 }
+      .workspace article { border:1px solid #e4e7ed; gap:14px }
+      .workspace article h3 { font-size:19px; line-height:1.3 }
+      .workspace article details { border-top:1px solid #e9edf1 }
+      .workspace article > details:first-child { border:0 }
+      details[open] > summary { color:#944217 }
+      .hint, .guide { line-height:1.5; max-width:72ch }
+      .guide { padding:10px 14px; border-left:3px solid #c16933; background:#fff6ec; border-radius:0 10px 10px 0; font-size:14px; color:#573218 }
+      .guide b { margin-right:6px }
+      .actions { display:flex; gap:10px; flex-wrap:wrap }
+      .actions:empty {display:none}
+      .workspace form { padding-block:6px }
+      label > :is(input:not([type=checkbox]),textarea,select) { display:block; margin-top:5px; font-weight:400; font-size:16px }
+      .filters label {min-width:0}
+      .filters label:first-child {grid-column:auto}
+      :focus-visible {outline:3px solid #2873c9;outline-offset:3px}
+      #notice.error { background:#922a23 }
+      #notice.success { background:#146044 }
+      button:disabled { opacity:.6; cursor:wait }
+      .record { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap }
+      .record b {overflow-wrap:anywhere;min-width:0}
+      .history {display:grid;gap:10px;padding-block:8px}
+      .history button {text-align:left}
+      @media(max-width:740px){
+        .filters label:first-child {grid-column:1/-1}
+        .workspace article {padding:16px; gap:12px}
+        .workspace nav button {min-height:44px}
+        .workspace .toolbar {gap:4px}
+        .toolbar button {font-size:13px}
+      }
     </style>
   </head>
   <body>
@@ -321,7 +351,9 @@
       const money = (n) => "$" + n.toFixed(2);
       const button = (label, a, id = "", extra = "", style = "light") =>
         `<button type="button" class="${style}" data-action="${a}" data-id="${esc(id)}" data-extra="${esc(extra)}">${esc(label)}</button>`;
-      function show(t) {
+      function show(t, kind = "") {
+        notice.className = kind;
+        notice.setAttribute("role", kind === "error" ? "alert" : "status");
         notice.textContent = t;
         clearTimeout(timeout);
         timeout = setTimeout(() => (notice.textContent = ""), 6000);
@@ -344,14 +376,40 @@
         if (!r.ok) throw Error(x.error);
         return x;
       }
+      const feedback = {
+        login:"Signed in.", logout:"Signed out.", settings:"Settings saved. Check your public contact page and booking times.",
+        service:"Service saved. Review the price on the website.", item:"Inventory updated.",
+        report:"Inspection saved. Check the repair estimate before quoting.",
+        duration:"Estimated date saved.", dispatch:"Rider assigned. Share the login privately.",
+        customer:"Account access updated.", message:"Reply added to the repair thread.",
+        move:"Appointment moved. Review the new time.", refund:"Refund recorded. Check payment history.",
+        status:"Booking updated. Check the next step on the booking.", receive:"Device received. Record its condition.",
+        arrive:"Arrival recorded. Location sharing has ended.", publish:"Review visibility updated.", eta:"Arrival time updated."
+      };
+      let busy = false;
       async function refresh(a = "state", fields = {}) {
+        if (busy) return;
+        busy = true;
+        root.setAttribute("aria-busy","true");
+        root.inert = true;
+        let saved = false;
         try {
-          if (a !== "state") await send(a, fields);
+          if (a !== "state") {
+            await send(a, fields);
+            saved = true;
+          }
           state = await send("state");
+          if (a === "logout") tab = "Bookings";
           render();
-          if (a !== "state") show("Saved");
+          if (saved) show(fields.delete ? "Entry deleted." : feedback[a] || "Changes saved.", "success");
         } catch (e) {
-          show(e.message);
+          show(saved ? "Change accepted. Refresh to reload the latest details before trying again." :
+            e instanceof TypeError ? "Connection lost. Refresh to check before retrying." : e.message, "error");
+          if (!state) root.innerHTML = button("Try again","state");
+        } finally {
+          root.inert = false;
+          root.removeAttribute("aria-busy");
+          busy = false;
         }
       }
       root.onsubmit = async (e) => {
@@ -365,9 +423,11 @@
         try {
           for (const k of ["image", "photo"])
             if (fields[k]) {
-              if (fields[k].size >= 5 * 1024 * 1024) return show("Choose an image under 5 MB.");
+              if (fields[k].size >= 5 * 1024 * 1024) return show("Choose an image under 5 MB.", "error");
               if (!fields[k].size) delete fields[k];
             }
+          if (fields.status === "Completed" && !confirm("Confirm handover and issue the invoice and warranty? Only record cash you have collected.")) return;
+          if (fields.status === "Quoted" && !confirm("Send the $" + fields.quote + " quote for customer approval?")) return;
           await refresh(f.dataset.action, fields);
         } catch {
           show("Could not read image. Choose a JPG or PNG.");
@@ -400,6 +460,16 @@
           !confirm("Confirm " + b.textContent + "?")
         )
           return;
+        if (a === "status" && extra === "Rejected" && !confirm("Reject booking " + id + "? Its appointment time will be released.")) return;
+        if (a === "history") {
+          tab = "Bookings";
+          render();
+          const input = root.querySelector("#search");
+          input.value = id;
+          input.dispatchEvent(new Event("input"));
+          input.focus();
+          return;
+        }
         if (a === "tab") {
           tab = id;
           render();
@@ -535,15 +605,15 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
 <h3>${esc(j.name)} · ${esc(j.model)} · ${esc(j.storage)}</h3>
 ${progress === undefined ? "" : `<div class="stage">Repair progress <b>${progress}%</b></div><progress max="100" value="${progress}" aria-label="Repair progress"></progress>`}
 <p>${j.slot} PT · ${j.method} ${esc(j.address)}</p>
-${tripControls(j)}
+${guidance(j)}${tripControls(j)}
 <p>Repair description: ${esc(j.description || "No description provided")}</p><b>${esc(j.issue)} · ${(j.quote ?? j.estimate) == null ? 'Quote after inspection' : '$' + (j.quote ?? j.estimate)}</b><p>${esc(j.email)} · ${esc(j.phone)}</p>
-<div>${(transitions[j.status] || []).map((s) => button(s === "Confirmed" ? "Approve" : s, "status", id, s, s === "Rejected" ? "bad" : "")).join(" ")}</div>
-${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><form data-action="move" data-id="${id}"><select name="slot">${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
+<div class="actions">${(transitions[j.status] || []).map((s) => button(({Confirmed:"Approve booking",Rejected:"Reject",Repairing:"Start repair",Ready:"Mark ready"})[s], "status", id, s, s === "Rejected" ? "bad" : "")).join(" ")}</div>
+${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><small>Choose a new Pacific time. Moving the booking sends it back for approval.</small><form data-action="move" data-id="${id}"><select name="slot" aria-label="New appointment time" required><option value="">Choose a time</option>${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
 <details><summary>Condition, photo & quality checks</summary><form data-action="report" data-id="${id}"><textarea name="condition" required placeholder="Condition at intake">${esc(j.condition)}</textarea>${j.hasPhoto ? button("View photo", "inspectionPhoto", id) : picture(j.photo)}${upload("photo")}${["Power", "Display", "Function"].map((v) => `<label><input type="checkbox" name="qc" value="${v}" ${j.qc.includes(v) ? "checked" : ""}> ${v} tested</label>`).join("")}<button>Save report</button></form></details>
 ${["Received", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate ?? ''}" required></label><button>Send for approval</button></form>` : ""}
 ${j.status === "Arrived for delivery" || (j.status === "Ready" && j.method === "Drop-off") ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice + warranty</button></form>` : ""}
 ${j.invoice ? `<p>Invoice ${esc(j.invoice.number)} available in customer account</p>` : ""}
-<details><summary>Payments and activity</summary>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
+<details><summary>Payments and activity</summary><small>Return cash first, then record it here. A card refund goes to the original payment method.</small>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
 ${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded ? button(p.id.startsWith("cash-") ? "Record cash already returned " + money(p.cents / 100) : "Refund full payment", "refund", id, p.id) : "") + "</p>").join("")}</details>
 <details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
 ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish review", "publish", id) : ""}</article>`;
@@ -563,7 +633,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         <label>Closed dates, one per line<textarea name="closures" placeholder="YYYY-MM-DD">${esc(s.closures.join("\n"))}</textarea></label>
         <small>Changes apply to new requests. Existing appointments stay scheduled.</small>
         <button>Save studio settings</button></form></article>
-        <article><h2>Provider configuration</h2>${Object.entries(
+        <article><h2>Payments and notifications</h2>${Object.entries(
           state.integrations,
         )
           .map(
@@ -571,20 +641,41 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               "<p>" +
               k +
               " · " +
-              (v ? "Credentials present" : "Setup needed") +
+              (v ? "Configured, not tested" : "Setup needed") +
               "</p>",
           )
           .join("")}
         <small>Credentials are managed on the server. Delivery and payment tests are separate.</small></article>`;
       }
       const pages = {
-        Bookings: ["Orders", "Find a repair order and update its status."],
-        Inventory: ["Add Assets", "Track spare parts, tools and expenses. Select a saved item to edit it."],
-        Services: ["Add Pricing", "Add a repair service, photo and price to the website. Select a saved service to edit it."],
-        Customers: ["Customers", "View order counts and manage account access."],
-        Reports: ["Reports", "Review orders, payments and expenses."],
-        Settings: ["Settings", "Update contact details and appointment hours."],
+        Bookings: ["Bookings", "Find a repair, check the request and follow its next step. Saved updates appear in customer tracking."],
+        Services: ["Services", "Set repair prices in US dollars. Open a service to edit it. Saving updates the public price list."],
+        Customers: ["Customers", "Open a repair history to find a booking. Disabling an account signs the customer out and keeps their orders."],
+        Inventory: ["Inventory", "Record parts as stock or purchases as expenses. Save the quantity and unit cost, then check Reports."],
+        Reports: ["Reports", "Review all-time payments, refunds and expenses. Open the booking for payment details or Inventory to correct a cost."],
+        Settings: ["Settings", "Update contact details and appointment hours. Save once, then check the website. Existing bookings keep their times."],
       };
+      function guidance(j) {
+        const next = {
+          Requested: "Check the time and address. Approve to confirm this appointment or reschedule it below.",
+          Confirmed: j.method === "Pickup" ? "Assign a rider and share the login with them privately." : "Mark the device received when the customer drops it off.",
+          "Arrived for pickup": "Mark the device received when it reaches the shop.",
+          Received: "Save the repair time and inspection notes, then send a quote.",
+          Quoted: "Wait for customer approval in tracking before starting the repair.",
+          Authorized: "The quote was approved. Start the repair when work begins.",
+          Repairing: "Save all three quality checks after testing, then mark the device ready.",
+          Ready: j.method === "Pickup" ? "Arrange the return trip with a rider." : "Collect any balance and confirm handover to issue the invoice.",
+          "Arrived for delivery": "Confirm the handover and any cash collected before completing the repair.",
+          Completed: "The invoice is available in tracking. Open payments to review charges or refunds."
+        };
+        const text = onRoad.includes(j.status) ? "Follow the rider location. Mark arrival only after confirming it with the rider." : next[j.status];
+        return text ? `<div class="guide"><b>Next step</b>${text}</div>` : "";
+      }
+      function accountRow(c, jobs) {
+        const history = jobs.filter(j=>!j.guestId && j.email === c.email);
+        return `<article><div class="record"><b>${esc(c.email)}</b>${button(c.disabled ? "Enable account" : "Disable account","customer",c.email)}</div>
+          <details><summary>Repair history (${history.length})</summary><div class="history">${history.map(j=>button(esc(j.model)+" / "+j.slot+" / "+j.status,"history",j.id)).join("") || "No bookings yet."}</div></details></article>`;
+      }
       function render() {
         if (!state.staff) {
           root.innerHTML = state.email
@@ -629,9 +720,9 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
                     "</b></div>",
                 )
                 .join("")}</div>
-              <div class="filters"><input id="search" type="search" aria-label="Search repairs" placeholder="Name, model, storage or repair ID">
-              <select id="filter" aria-label="Repair status"><option value="">All statuses</option>${[...new Set(jobs.map((j) => j.status))].map((s) => "<option>" + s + "</option>").join("")}</select>
-              <input id="date" type="date" aria-label="Appointment date"></div><p id="matches"></p>` +
+              <div class="filters"><label>Find a booking<input id="search" type="search" aria-label="Search repairs" placeholder="Name, model, storage or repair ID"></label>
+              <label>Status<select id="filter" aria-label="Repair status"><option value="">All statuses</option>${[...new Set(jobs.map((j) => j.status))].map((s) => "<option>" + s + "</option>").join("")}</select></label>
+              <label>Appointment date<input id="date" type="date" aria-label="Appointment date"></label></div><p id="matches"></p>` +
               (jobs.map(job).join("") || "<article>No requests yet.</article>"),
             Services: () =>
               editor("service") +
@@ -639,25 +730,10 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
             Inventory: () =>
               editor("item") + items.map((i) => editor("item", i)).join(""),
             Customers: () =>
-              "<h2>Accounts</h2>" + customers
-                .map(
-                  (c) =>
-                    "<article>" +
-                    esc(c.email) +
-                    " • " +
-                    jobs.filter((j) => !j.guestId && j.email === c.email).length +
-                    " orders" +
-                    button(
-                      c.disabled ? "Enable account" : "Disable account",
-                      "customer",
-                      c.email,
-                    ) +
-                    "</article>",
-                )
-                .join("") + "<h2>Guest bookings</h2>" +
+              "<h2>Accounts</h2>" + (customers.map(c=>accountRow(c,jobs)).join("") || "<p>No accounts yet.</p>") + "<h2>Guest bookings</h2>" +
               (jobs.filter(j => j.guestId).map(j =>
                 "<article><b>" + esc(j.name) + "</b><p>" + esc(j.email) + "</p>" +
-                esc(j.id) + " / " + esc(j.status) + "</article>").join("") || "<p>No guest bookings yet.</p>"),
+                button("Open "+j.id,"history",j.id) + " / " + esc(j.status) + "</article>").join("") || "<p>No guest bookings yet.</p>"),
             Reports: () =>
               '<div class="grid">' +
               Object.entries({
@@ -671,7 +747,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               })
                 .map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>")
                 .join("") +
-              "</div><p>All-time totals in USD. Enter expenses under Add Assets.</p>",
+              "</div><p>All-time totals in USD. Enter expenses in Inventory.</p>",
           }[tab]() + "</section></div>";
         root.querySelector("nav .active").setAttribute("aria-current", "page");
         const search = document.querySelector("#search");
@@ -691,7 +767,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               if (visible) count++;
             }
             root.querySelector("#matches").textContent =
-              count + " of " + jobs.length + " orders";
+              count ? count + " of " + jobs.length + " bookings" : "No matching bookings. Change the search or filters.";
           }
           search.oninput = filter.onchange = date.onchange = applyFilters;
           applyFilters();

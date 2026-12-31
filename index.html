@@ -529,12 +529,12 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
           '<label>Minutes to arrival<input name="minutes" type="number" min="1" max="480" value="30" required></label>';
         const pickup = j.status === "Confirmed" && j.method === "Pickup";
         const dispatch =
-          pickup || j.status === "Ready" || moving
+          pickup || (j.status==="Ready" && (j.delivery==="Requested" || (j.method==="Pickup" && !j.delivery))) || moving
             ? `<details ${moving ? "" : "open"}><summary>${moving ? "Reassign / renew password" : pickup ? "Assign pickup" : "Assign delivery"}</summary>
         <form data-action="dispatch" data-id="${id}"><label>Rider name<input name="rider" required maxlength="60" value="${moving ? esc(j.rider) : ""}"></label><label>Rider phone<input name="riderPhone" type="tel" required maxlength="30"></label>${minutes}
         <button>${moving ? "Reassign rider" : "Assign rider"}</button></form></details>`
             : "";
-        let controls = "";
+        let controls = j.status==="Ready"&&dispatch ? "<p>Return delivery requested. Assign a rider to approve.</p>"+button("Decline delivery","rejectDelivery",id,"","bad") : "";
         if (moving) {
           controls = `<p>Rider · ${esc(j.rider)} · ETA ${new Date(j.eta).toLocaleString("en-US", { timeZone: "America/Los_Angeles" })} PT</p>
           ${
@@ -584,7 +584,7 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
                 " · ±" +
                 p.accuracy +
                 " m · " +
-                new Date(p.at).toLocaleTimeString()
+                new Date(p.timestamp).toLocaleTimeString()
               : "Accepted / No recent location shared";
           }
         } catch {
@@ -595,6 +595,7 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
       setInterval(gps, 5000);
       function job(j) {
         const id = j.id;
+        const collected=j.payments.reduce((sum,p)=>sum+p.cents,0)/100;
         const progress = {
           Requested: 0,
           Confirmed: 15,
@@ -627,10 +628,12 @@ ${guidance(j)}${tripControls(j)}
 ${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><small>Choose a new Pacific time. Moving the booking sends it back for approval.</small><form data-action="move" data-id="${id}"><select name="slot" aria-label="New appointment time" required><option value="">Choose a time</option>${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
 <details><summary>Condition, photo & quality checks</summary><form data-action="report" data-id="${id}"><textarea name="condition" required placeholder="Condition at intake">${esc(j.condition)}</textarea>${j.hasPhoto ? button("View photo", "inspectionPhoto", id) : picture(j.photo)}${upload("photo")}${["Power", "Display", "Function"].map((v) => `<label><input type="checkbox" name="qc" value="${v}" ${j.qc.includes(v) ? "checked" : ""}> ${v} tested</label>`).join("")}<button>Save report</button></form></details>
 ${["Received", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate ?? ''}" required></label><button>Send for approval</button></form>` : ""}
-${j.status === "Arrived for delivery" || (j.status === "Ready" && j.method === "Drop-off") ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice + warranty</button></form>` : ""}
+${j.status === "Arrived for delivery" || (j.status === "Ready" && (j.delivery==="Declined" || (j.method==="Drop-off"&&!j.delivery))) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice + warranty</button></form>` : ""}
 ${j.invoice ? `<p>Invoice ${esc(j.invoice.number)} available in customer account</p>` : ""}
+<p>Net payments ${money(collected)} / ${j.quote==null?"Balance after inspection":"Balance "+money(Math.max(0,j.quote-collected))}</p>
 <details><summary>Payments and activity</summary><small>Return cash first, then record it here. A card refund goes to the original payment method.</small>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
 ${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded ? button(p.id.startsWith("cash-") ? "Record cash already returned " + money(p.cents / 100) : "Refund full payment", "refund", id, p.id) : "") + "</p>").join("")}</details>
+<details><summary>Staff notes (private)</summary>${(j.internalNotes||[]).map(n=>`<p>${esc(n.at)} ${esc(n.text)}</p>`).join("")}<form data-id="${id}" data-action="internalNote"><input name="text" required maxlength="1000" placeholder="Only visible to staff"><button>Add private note</button></form></details>
 <details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
 ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish review", "publish", id) : ""}</article>`;
       }
@@ -686,7 +689,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               "</p>",
           )
           .join("")}
-        <small>Credentials are managed on the server. Delivery and payment tests are separate.</small></article>`;
+        <h3>Notification queue</h3>${(state.alerts||[]).map(n=>`<p>${esc(n.booking)} / ${esc(n.channel)} / ${n.tries>=5?"Failed":n.tries?"Retry pending":"Queued"} (${n.tries} attempts)</p>`).join("")||"<p>No alerts awaiting delivery.</p>"}<h3>Recent provider acceptances</h3><small>Delivery to the recipient is unconfirmed.</small>${(state.receipts||[]).map(n=>`<p>${esc(n.booking)} / ${esc(n.channel)} / ${esc(n.at)}</p>`).join("")}<small>Credentials are managed on the server. Delivery and payment tests are separate.</small></article>`;
       }
       const pages = {
         Bookings: ["Bookings", "Find a repair, check the request and follow its next step. Saved updates appear in customer tracking."],
@@ -714,8 +717,8 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         return text ? `<div class="guide"><b>Next step</b>${text}</div>` : "";
       }
       function accountRow(c, jobs) {
-        const history = jobs.filter(j=>!j.guestId && j.email === c.email);
-        return `<article><div class="record"><b>${esc(c.email)}</b>${button(c.disabled ? "Enable account" : "Disable account","customer",c.email)}</div>
+        const history = jobs.filter(j=>c.customerId ? j.customerId===c.customerId : !j.customerId && !j.guestId && j.email === c.email);
+        return `<article><div class="record"><div><b>${esc(history[0]?.name||c.email)}</b><p>${esc(c.email)}<br/>${esc(history[0]?.email)}</p><small>ID ${esc(c.customerId||c.email)}<br/>${esc(history[0]?.phone)}<br/>${c.mobile?"PIN set":"Legacy email login"} ${history.length>1?" / Repeat customer":""}</small></div>${button(c.disabled ? "Enable account" : "Disable account","customer",c.email)}</div>
           <details><summary>Repair history (${history.length})</summary><div class="history">${history.map(j=>button(esc(j.model)+" / "+j.slot+" / "+j.status,"history",j.id)).join("") || "No bookings yet."}</div></details></article>`;
       }
       function render() {
@@ -773,9 +776,9 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
             Inventory: () =>
               editor("item") + items.map((i) => editor("item", i)).join(""),
             Customers: () =>
-              "<h2>Accounts</h2>" + (customers.map(c=>accountRow(c,jobs)).join("") || "<p>No accounts yet.</p>") + "<h2>Guest bookings</h2>" +
+              '<label>Find customer<input id="find-customer" placeholder="Name, phone or customer ID"></label><h2>Accounts</h2>' + (customers.map(c=>accountRow(c,jobs)).join("") || "<p>No accounts yet.</p>") + "<h2>Guest bookings</h2>" +
               (jobs.filter(j => j.guestId).map(j =>
-                "<article><b>" + esc(j.name) + "</b><p>" + esc(j.email) + "</p>" +
+                "<article><b>" + esc(j.name) + "</b><p>" + esc(j.phone)+" "+esc(j.email) + "</p>" +
                 button("Open "+j.id,"history",j.id) + " / " + esc(j.status) + "</article>").join("") || "<p>No guest bookings yet.</p>"),
             Reports: () =>
               '<div class="grid">' +
@@ -793,6 +796,14 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               "</div><p>All-time totals in USD. Enter expenses in Inventory.</p>",
           }[tab]() + "</section></div>";
         root.querySelector("nav .active").setAttribute("aria-current", "page");
+        const findCustomer=root.querySelector("#find-customer");
+        if(findCustomer)findCustomer.oninput=()=>{
+          const q=findCustomer.value.trim().toLowerCase();
+          for(const row of root.querySelectorAll("article")){
+            const text=row.textContent.toLowerCase();
+            row.style.display=text.includes(q)||(/^\+?[\d ()-]+$/.test(q)&&text.replace(/\D/g,"").includes(q.replace(/\D/g,"")))?"":"none";
+          }
+        };
         const selector = root.querySelector("#seo-page");
         if (selector) {
           selector.onchange = () => { seoId = selector.value; render(); };

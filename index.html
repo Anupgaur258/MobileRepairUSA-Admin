@@ -372,6 +372,9 @@
           headers: file ? {} : { "Content-Type": "application/json" },
           body: file ? form : payload,
         });
+        if (!r.headers.get("content-type")?.includes("application/json")) {
+          throw Error(r.status === 413 ? "Image too large. Choose a smaller file." : "Server unavailable. Refresh before retrying.");
+        }
         const x = await r.json();
         if (!r.ok) throw Error(x.error);
         return x;
@@ -401,11 +404,19 @@
           state = await send("state");
           if (a === "logout") tab = "Bookings";
           render();
+          if (a === "login" && !state.staff) {
+            show("This is a customer account. Sign out and use your staff email.","error");
+            return;
+          }
           if (saved) show(fields.delete ? "Entry deleted." : feedback[a] || "Changes saved.", "success");
         } catch (e) {
           show(saved ? "Change accepted. Refresh to reload the latest details before trying again." :
             e instanceof TypeError ? "Connection lost. Refresh to check before retrying." : e.message, "error");
-          if (!state) root.innerHTML = button("Try again","state");
+          if (a === "logout" && saved) {
+            state = {};
+            tab = "Bookings";
+            render();
+          } else if (!state) root.innerHTML = button("Try again","state");
         } finally {
           root.inert = false;
           root.removeAttribute("aria-busy");
@@ -441,6 +452,11 @@
           b.disabled = true;
           send(a, {id}).then(({photo}) => {
             const img = document.createElement("img");
+            img.onerror = () => {
+              b.disabled = false;
+              img.replaceWith(b);
+              show("Photo unavailable. Refresh and try again.", "error");
+            };
             img.src = photo;
             img.alt = "Inspection";
             b.replaceWith(img);

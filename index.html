@@ -341,7 +341,8 @@
         notice = document.querySelector("#notice");
       let tab = "Bookings",
         state,
-        timeout;
+        timeout,
+        deliverySelection;
       const esc = (v) =>
         String(v ?? "")
           .replaceAll("&", "&amp;")
@@ -622,7 +623,7 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
 <h3>${esc(j.name)} · ${esc(j.model)} · ${esc(j.storage)}</h3>
 ${progress === undefined ? "" : `<div class="stage">Repair progress <b>${progress}%</b></div><progress max="100" value="${progress}" aria-label="Repair progress"></progress>`}
 <p>${j.slot} PT · ${j.method} ${esc(j.address)}</p>
-${guidance(j)}${tripControls(j)}
+${guidance(j)}${tripControls(j)}${j.pickupCode ? `<p><b>Customer pickup code · ${esc(j.pickupCode)}</b></p>` : ""}
 <p>Repair description: ${esc(j.description || "No description provided")}</p><b>${esc(j.issue)} · ${(j.quote ?? j.estimate) == null ? 'Quote after inspection' : '$' + (j.quote ?? j.estimate)}</b><p>${esc(j.email)} · ${esc(j.phone)}</p>
 <div class="actions">${(transitions[j.status] || []).map((s) => button(({Confirmed:"Approve booking",Rejected:"Reject",Repairing:"Start repair",Ready:"Mark ready"})[s], "status", id, s, s === "Rejected" ? "bad" : "")).join(" ")}</div>
 ${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><small>Choose a new Pacific time. Moving the booking sends it back for approval.</small><form data-action="move" data-id="${id}"><select name="slot" aria-label="New appointment time" required><option value="">Choose a time</option>${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
@@ -631,8 +632,8 @@ ${["Received", "Quoted"].includes(j.status) ? `<form data-action="status" data-i
 ${j.status === "Arrived for delivery" || (j.status === "Ready" && (j.delivery==="Declined" || (j.method==="Drop-off"&&!j.delivery))) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice + warranty</button></form>` : ""}
 ${j.invoice ? `<p>Invoice ${esc(j.invoice.number)} available in customer account</p>` : ""}
 <p>Net payments ${money(collected)} / ${j.quote==null?"Balance after inspection":"Balance "+money(Math.max(0,j.quote-collected))}</p>
-<details><summary>Payments and activity</summary><small>Return cash first, then record it here. A card refund goes to the original payment method.</small>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
-${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded ? button(p.id.startsWith("cash-") ? "Record cash already returned " + money(p.cents / 100) : "Refund full payment", "refund", id, p.id) : "") + "</p>").join("")}</details>
+<details><summary>Payments and activity</summary><small>Return cash first, then record it here.</small>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
+${j.payments.map((p) => "<p>" + money(p.cents / 100) + " " + esc(p.at) + (p.cents > 0 && !p.refunded && p.id.startsWith("cash-") ? button("Record cash already returned " + money(p.cents / 100), "refund", id, p.id) : "") + "</p>").join("")}</details>
 <details><summary>Staff notes (private)</summary>${(j.internalNotes||[]).map(n=>`<p>${esc(n.at)} ${esc(n.text)}</p>`).join("")}<form data-id="${id}" data-action="internalNote"><input name="text" required maxlength="1000" placeholder="Only visible to staff"><button>Add private note</button></form></details>
 <details><summary>Support thread (${j.messages.length})</summary>${j.messages.map((m) => "<p>" + m.from + " · " + esc(m.text) + "</p>").join("")}<form data-id="${id}" data-action="message"><input name="text" required placeholder="Reply"><button>Send</button></form></details>
 ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish review", "publish", id) : ""}</article>`;
@@ -669,6 +670,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         <label>Public phone<input type="tel" name="phone" value="${esc(s.phone)}"></label>
         <label>Contact email<input type="email" name="email" value="${esc(s.email)}"></label>
         <label>Drop-off address<input name="address" value="${esc(s.address)}"></label>
+        <label>US service ZIP code<input name="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" value="${esc(s.zip)}" placeholder="Example: 98402"></label>
         <label>Instagram profile<input type="url" name="instagram" value="${esc(s.instagram)}" placeholder="https://www.instagram.com/…"></label>
         <h3>Appointments · Tacoma time</h3>
         <div>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => `<label><input type="checkbox" name="days" value="${i}" ${s.days.includes(i) ? "checked" : ""}> ${d} </label>`).join("")}</div>
@@ -677,22 +679,11 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
         <label>Closed dates, one per line<textarea name="closures" placeholder="YYYY-MM-DD">${esc(s.closures.join("\n"))}</textarea></label>
         <small>Changes apply to new requests. Existing appointments stay scheduled.</small>
         <button>Save studio settings</button></form></article>
-        <article><h2>Payments and notifications</h2>${Object.entries(
-          state.integrations,
-        )
-          .map(
-            ([k, v]) =>
-              "<p>" +
-              k +
-              " · " +
-              (v ? "Configured, not tested" : "Setup needed") +
-              "</p>",
-          )
-          .join("")}
-        <h3>Notification queue</h3>${(state.alerts||[]).map(n=>`<p>${esc(n.booking)} / ${esc(n.channel)} / ${n.tries>=5?"Failed":n.tries?"Retry pending":"Queued"} (${n.tries} attempts)</p>`).join("")||"<p>No alerts awaiting delivery.</p>"}<h3>Recent provider acceptances</h3><small>Delivery to the recipient is unconfirmed.</small>${(state.receipts||[]).map(n=>`<p>${esc(n.booking)} / ${esc(n.channel)} / ${esc(n.at)}</p>`).join("")}<small>Credentials are managed on the server. Delivery and payment tests are separate.</small></article>`;
+        <article><h2>Customer contact</h2><p>Booking details are saved in this admin panel immediately. Email notifications and card checkout are disabled. Customers in the configured shop ZIP can open WhatsApp with their booking details ready to send.</p></article>`;
       }
       const pages = {
         Bookings: ["Bookings", "Find a repair, check the request and follow its next step. Saved updates appear in customer tracking."],
+        Delivery: ["Delivery", "Choose an eligible booking, assign the rider, and track the trip. The customer and rider can call each other during an assigned trip."],
         Services: ["Services", "Set repair prices in US dollars. Open a service to edit it. Saving updates the public price list."],
         Customers: ["Customers", "Open a repair history to find a booking. Disabling an account signs the customer out and keeps their orders."],
         Inventory: ["Inventory", "Record parts as stock or purchases as expenses. Save the quantity and unit cost, then check Reports."],
@@ -770,6 +761,11 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               <label>Status<select id="filter" aria-label="Repair status"><option value="">All statuses</option>${[...new Set(jobs.map((j) => j.status))].map((s) => "<option>" + s + "</option>").join("")}</select></label>
               <label>Appointment date<input id="date" type="date" aria-label="Appointment date"></label></div><p id="matches"></p>` +
               (jobs.map(job).join("") || "<article>No requests yet.</article>"),
+            Delivery: () => {
+              const eligible=jobs.filter(j=>(j.status==="Confirmed"&&j.method==="Pickup")||(j.status==="Ready"&&(j.delivery==="Requested"||(j.method==="Pickup"&&!j.delivery)))||onRoad.includes(j.status));
+              const selected=eligible.find(j=>j.id===deliverySelection)||eligible[0];
+              return eligible.length ? `<label>Select customer order<select id="delivery-order">${eligible.map(j=>`<option value="${esc(j.id)}" ${selected.id===j.id?"selected":""}>${esc(j.id)} · ${esc(j.name)} · ${esc(j.phone||j.email||"")} · ${esc(j.status)}</option>`).join("")}</select></label>${job(selected)}` : "<article>No orders are ready for rider assignment. Approve a pickup or finish a repair first.</article>";
+            },
             Services: () =>
               editor("service") +
               services.map((s) => editor("service", s)).join(""),
@@ -796,6 +792,8 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
               "</div><p>All-time totals in USD. Enter expenses in Inventory.</p>",
           }[tab]() + "</section></div>";
         root.querySelector("nav .active").setAttribute("aria-current", "page");
+        const deliveryOrder=root.querySelector("#delivery-order");
+        if(deliveryOrder)deliveryOrder.onchange=()=>{deliverySelection=deliveryOrder.value;render();};
         const findCustomer=root.querySelector("#find-customer");
         if(findCustomer)findCustomer.oninput=()=>{
           const q=findCustomer.value.trim().toLowerCase();

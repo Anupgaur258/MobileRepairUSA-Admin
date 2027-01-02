@@ -438,7 +438,7 @@
               if (fields[k].size >= 5 * 1024 * 1024) return show("Choose an image under 5 MB.", "error");
               if (!fields[k].size) delete fields[k];
             }
-          if (fields.status === "Completed" && !confirm("Confirm handover and issue the invoice and warranty? Only record cash you have collected.")) return;
+          if (fields.status === "Completed" && !confirm("Confirm handover and issue the invoice with the selected coverage? Only record cash you have collected.")) return;
           if (fields.status === "Quoted" && !confirm("Send the $" + fields.quote + " quote for customer approval?")) return;
           await refresh(f.dataset.action, fields);
         } catch {
@@ -620,7 +620,7 @@ ${kind === "item" ? `<label>Type<select name="type"><option>Stock</option><optio
         };
         return `<article data-status="${j.status}" data-day="${j.slot.slice(0, 10)}"><small>${id} • <span class="status">${j.status}</span> • ${j.messages.length} messages</small>
 <small>${esc(j.device)} · Booking submitted ${new Date(j.authorized).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}</small>
-<h3>${esc(j.name)} · ${esc(j.model)} · ${esc(j.storage)}</h3>
+<h3>${esc(j.name)} · ${esc(j.model)}</h3>
 ${progress === undefined ? "" : `<div class="stage">Repair progress <b>${progress}%</b></div><progress max="100" value="${progress}" aria-label="Repair progress"></progress>`}
 <p>${j.slot} PT · ${j.method} ${esc(j.address)}</p>
 ${guidance(j)}${tripControls(j)}${j.pickupCode ? `<p><b>Customer pickup code · ${esc(j.pickupCode)}</b></p>` : ""}
@@ -629,7 +629,13 @@ ${guidance(j)}${tripControls(j)}${j.pickupCode ? `<p><b>Customer pickup code · 
 ${["Requested", "Confirmed"].includes(j.status) ? `<details><summary>Reschedule</summary><small>Choose a new Pacific time. Moving the booking sends it back for approval.</small><form data-action="move" data-id="${id}"><select name="slot" aria-label="New appointment time" required><option value="">Choose a time</option>${state.slots.map((s) => "<option>" + s + "</option>").join("")}</select><button>Move appointment</button></form></details>` : ""}
 <details><summary>Condition, photo & quality checks</summary><form data-action="report" data-id="${id}"><textarea name="condition" required placeholder="Condition at intake">${esc(j.condition)}</textarea>${j.hasPhoto ? button("View photo", "inspectionPhoto", id) : picture(j.photo)}${upload("photo")}${["Power", "Display", "Function"].map((v) => `<label><input type="checkbox" name="qc" value="${v}" ${j.qc.includes(v) ? "checked" : ""}> ${v} tested</label>`).join("")}<button>Save report</button></form></details>
 ${["Received", "Quoted"].includes(j.status) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Quoted"><label>Final quote ($)<input name="quote" type="number" step=".01" value="${j.quote ?? j.estimate ?? ''}" required></label><button>Send for approval</button></form>` : ""}
-${j.status === "Arrived for delivery" || (j.status === "Ready" && (j.delivery==="Declined" || (j.method==="Drop-off"&&!j.delivery))) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed"><label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice + warranty</button></form>` : ""}
+${j.status === "Arrived for delivery" || (j.status === "Ready" && (j.delivery==="Declined" || (j.method==="Drop-off"&&!j.delivery))) ? `<form data-action="status" data-id="${id}"><input type="hidden" name="status" value="Completed">
+<label>Repair completed<select name="warrantyPart" required>
+<option value="">Select work performed</option>
+<option>Display</option><option>Battery</option><option>Display and battery</option>
+<option value="None">Other repair</option></select></label>
+<small>6-month warranty on the repaired display or battery only. Physical damage is not covered.</small>
+<label><input name="cash" type="checkbox"> Remaining balance collected in cash</label><button>${j.status === "Ready" ? "Handed to customer" : "Delivered"} & issue invoice</button></form>` : ""}
 ${j.invoice ? `<p>Invoice ${esc(j.invoice.number)} available in customer account</p>` : ""}
 <p>Net payments ${money(collected)} / ${j.quote==null?"Balance after inspection":"Balance "+money(Math.max(0,j.quote-collected))}</p>
 <details><summary>Payments and activity</summary><small>Return cash first, then record it here.</small>${j.history.map((h) => "<p>" + esc(h.at) + " · " + esc(h.event) + "</p>").join("")}
@@ -757,7 +763,7 @@ ${j.review ? esc(j.review) + button(j.published ? "Hide review" : "Publish revie
                     "</b></div>",
                 )
                 .join("")}</div>
-              <div class="filters"><label>Find a booking<input id="search" type="search" aria-label="Search repairs" placeholder="Name, model, storage or repair ID"></label>
+              <div class="filters"><label>Find a booking<input id="search" type="search" aria-label="Search repairs" placeholder="Name, model or repair ID"></label>
               <label>Status<select id="filter" aria-label="Repair status"><option value="">All statuses</option>${[...new Set(jobs.map((j) => j.status))].map((s) => "<option>" + s + "</option>").join("")}</select></label>
               <label>Appointment date<input id="date" type="date" aria-label="Appointment date"></label></div><p id="matches"></p>` +
               (jobs.map(job).join("") || "<article>No requests yet.</article>"),
